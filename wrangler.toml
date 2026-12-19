@@ -1,0 +1,8 @@
+name = "locktime"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "locktime-db"
+database_id = "88a58770-8958-4901-9c4a-2032373abcac"

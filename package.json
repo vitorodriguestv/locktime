@@ -1,0 +1,24 @@
+{
+  "name": "locktime",
+  "version": "1.0.0",
+  "description": "LockTime: free group availability scheduler",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vitorodriguestv/locktime.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/vitorodriguestv/locktime/issues"
+  },
+  "homepage": "https://github.com/vitorodriguestv/locktime#readme",
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  }
+}
