@@ -148,7 +148,7 @@ async function createEvent(db, request, env) {
   let b;
   try { b = await request.json(); } catch { return fail(400, 'bad json'); }
   const name = String(b.name || '').trim().slice(0, 80);
-  const slot = [15, 30, 60].includes(+b.slot) ? +b.slot : 30;
+  const slot = [15, 30, 60, 90].includes(+b.slot) ? +b.slot : 30;
   const days = cleanDays(b.days, slot);
   if (!name || !days) return fail(400, 'invalid');
   const tz = String(b.tz || 'UTC').slice(0, 60);

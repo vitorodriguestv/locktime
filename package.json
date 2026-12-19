@@ -19,6 +19,7 @@
   },
   "homepage": "https://github.com/vitorodriguestv/locktime#readme",
   "devDependencies": {
+    "@fontsource/lato": "^5.3.1",
     "wrangler": "^4.176.0"
   }
 }
