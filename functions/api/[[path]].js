@@ -39,6 +39,7 @@ async function pbkdf2(pw, salt) {
 async function init(db) {
   if (ready) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  try { await db.prepare('ALTER TABLE events ADD COLUMN link TEXT').run(); } catch (e) { /* column exists */ }
   ready = true;
 }
 
@@ -151,13 +152,22 @@ async function createEvent(db, request, env) {
   const slot = [15, 30, 60, 90].includes(+b.slot) ? +b.slot : 30;
   const days = cleanDays(b.days, slot);
   if (!name || !days) return fail(400, 'invalid');
-  const tz = String(b.tz || 'UTC').slice(0, 60);
+  let tz = String(b.tz || 'UTC').slice(0, 60);
+  try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { tz = 'UTC'; }
+  let link = null;
+  if (b.link) {
+    try {
+      const u = new URL(String(b.link).trim());
+      if (u.protocol === 'https:' || u.protocol === 'http:') link = u.href.slice(0, 400);
+      else return fail(400, 'link');
+    } catch { return fail(400, 'link'); }
+  }
   const n = b.n ? Math.min(200, Math.max(1, parseInt(b.n, 10) || 0)) || null : null;
   const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email || '') ? String(b.email).slice(0, 120) : null;
   const lang = b.lang === 'pt' ? 'pt' : 'en';
   const id = rand(10), admin = rand(24);
-  await db.prepare('INSERT INTO events (id,name,days,slot,tz,n,email,lang,admin_hash,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, name, JSON.stringify(days), slot, tz, n, email, lang, await sha(admin), Date.now()).run();
+  await db.prepare('INSERT INTO events (id,name,days,slot,tz,n,email,lang,admin_hash,created_at,link) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, name, JSON.stringify(days), slot, tz, n, email, lang, await sha(admin), Date.now(), link).run();
   return json({ id, admin });
 }
 
@@ -168,7 +178,7 @@ async function getEvent(db, id) {
   return json({
     event: {
       id: ev.id, name: ev.name, days: ev.days, slot: ev.slot, tz: ev.tz, n: ev.n,
-      hasEmail: !!ev.email, lang: ev.lang, locked: ev.locked ? JSON.parse(ev.locked) : null, created_at: ev.created_at,
+      hasEmail: !!ev.email, link: ev.link || null, lang: ev.lang, locked: ev.locked ? JSON.parse(ev.locked) : null, created_at: ev.created_at,
     },
     responses: results.map((r) => ({ name: r.name, tz: r.tz, slots: JSON.parse(r.slots), pw: !!r.pw_hash })),
   });

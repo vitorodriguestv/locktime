@@ -15,7 +15,7 @@
 [data-theme=light]{--bg:#eff1f5;--card:#f8f9fb;--line:#ccd0da;--text:#4c4f69;--mute:#6c6f85;--acc:#e8612a;--acc-t:#fff;--ok:#1f9d6b;--bad:#9aa0ab;--cell:#e6e9ef}
 *{box-sizing:border-box}
 html,body{margin:0}
-body{background:var(--bg);color:var(--text);font:18px/1.6 Lato,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--text);font:16px/1.6 Lato,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;-webkit-text-size-adjust:100%}
 a{color:var(--acc)}
 .wrap{max-width:820px;margin:0 auto;padding:0 16px 72px}
 header{display:flex;align-items:center;justify-content:space-between;padding:20px 0}
@@ -34,7 +34,7 @@ h2{font-size:1.3rem;margin:0 0 16px;font-weight:700}
 .mute{color:var(--mute)}
 .small{font-size:.95rem}
 label{display:block;font-size:1rem;color:var(--mute);margin:22px 0 8px}
-input[type=text],input[type=email],input[type=password],input[type=number],select{font:inherit;width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-height:52px}
+input[type=text],input[type=email],input[type=password],input[type=number],input[type=url],select{font:inherit;width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-height:52px}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 .row>*{flex:0 0 auto}
 .grow{flex:1 1 140px!important}
@@ -67,7 +67,10 @@ input[type=text],input[type=email],input[type=password],input[type=number],selec
 .gh{font-size:.78rem;color:var(--mute);text-align:center;padding:2px 0 6px;line-height:1.25}
 .gh b{display:block;color:var(--text);font-size:.95rem}
 .gh.off{opacity:.35}
-.tl{font-size:.82rem;color:var(--mute);text-align:right;padding-right:6px;line-height:1;transform:translateY(-5px)}
+.tl{font-size:.85rem;color:var(--mute);display:flex;align-items:center;justify-content:flex-end;padding-right:8px;line-height:1;white-space:nowrap}
+.tzbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:4px 0 14px;font-size:.95rem}
+.tzbar select{width:auto;min-height:40px;padding:6px 10px;max-width:100%}
+.meet{border:1px solid var(--acc);border-radius:var(--r);padding:14px 18px;margin:0 0 18px;word-break:break-all}
 .grid.slide .tl,.grid.slide .corner{position:sticky;left:0;background:var(--card);z-index:2}
 .cell{height:30px;border-radius:5px;background:var(--cell);position:relative}
 .cell.void{background:transparent;pointer-events:none}
@@ -126,6 +129,8 @@ const T={en:{
  s3a:'Add your own availability',s3aSub:'Optional. You are not in the event until you add your times. You can also do it later from the same link.',
  addMine:'Add my availability',s3b:'Share the link',s3bSub:'Send it to everyone you want to invite. It works with or without your own times added.',
  yourEvent:'You created this event. Your own availability is not added yet.',viewCal:'Calendar',viewSlide:'Slider',
+ meetLink:'Meeting link (optional)',meetLinkh:'Zoom, Teams, Google Meet… Anyone with the event link will see it.',joinMeeting:'Meeting link',badLink:'That meeting link is not valid.',
+ tzCreate:'Time zone of the event',myTzBtn:'Use my time zone',yourTime:'your time',
 expNh:'Shows "X of N answered".',
  orgMail:'Your email (optional)',orgMailh:'We email you once when everyone has answered. Not shown to others.',
  next:'Next',back:'Back',create:'Create event',
@@ -162,6 +167,8 @@ expNh:'Shows "X of N answered".',
  s3a:'Adicione a sua disponibilidade',s3aSub:'Opcional. Só entra no evento quando adicionar as suas horas. Também pode fazê-lo mais tarde, pela mesma ligação.',
  addMine:'Adicionar a minha disponibilidade',s3b:'Partilhe a ligação',s3bSub:'Envie-a a todos os convidados. Funciona com ou sem as suas horas já adicionadas.',
  yourEvent:'Criou este evento. A sua disponibilidade ainda não foi adicionada.',viewCal:'Calendário',viewSlide:'Deslizar',
+ meetLink:'Ligação da reunião (opcional)',meetLinkh:'Zoom, Teams, Google Meet… Todos os que tiverem a ligação do evento vão vê-la.',joinMeeting:'Ligação da reunião',badLink:'A ligação da reunião não é válida.',
+ tzCreate:'Fuso horário do evento',myTzBtn:'Usar o meu fuso horário',yourTime:'a sua hora',
 expNh:'Mostra "X de N responderam".',
  orgMail:'O seu email (opcional)',orgMailh:'Enviamos um email quando todos responderem. Não é mostrado a outros.',
  next:'Seguinte',back:'Voltar',create:'Criar evento',
@@ -230,6 +237,26 @@ const WEEK=['mon','tue','wed','thu','fri','sat','sun'];
 const fmtDay=k=>{if(WEEK.includes(k))return t('dowFull')[WEEK.indexOf(k)];const d=parseISO(k);return t('dow')[dowIdx(d)]+' '+pad(d.getUTCDate())+'/'+pad(d.getUTCMonth()+1)};
 const todayISO=()=>{const n=new Date();return iso(utc(n.getFullYear(),n.getMonth(),n.getDate()))};
 const myTz=()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'}catch{return 'UTC'}};
+/* time zones */
+function tzList(extra){
+  let l=[];try{l=Intl.supportedValuesOf('timeZone')}catch{l=['UTC','Europe/Lisbon','Europe/London','Europe/Paris','America/New_York','America/Sao_Paulo','Asia/Dubai','Asia/Kolkata','Asia/Tokyo','Australia/Sydney']}
+  const s=new Set(['Europe/Lisbon',...extra,...l,'UTC']);return[...s];
+}
+function tzSelect(value,extra,onchange,label){
+  return h('select',{'aria-label':label,onchange:e=>onchange(e.target.value)},tzList(extra).map(z=>h('option',{value:z,selected:z===value},z.replace(/_/g,' '))));
+}
+const fmtCache={};
+function wallParts(tz,ms){
+  const f=fmtCache[tz]||(fmtCache[tz]=new Intl.DateTimeFormat('en-US',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}));
+  const o={};for(const p of f.formatToParts(new Date(ms)))if(p.type!=='literal')o[p.type]=+p.value;
+  return o;
+}
+const offMin=(tz,ms)=>{const p=wallParts(tz,ms);return(Date.UTC(p.year,p.month-1,p.day,p.hour%24,p.minute)-Math.floor(ms/60000)*60000)/60000};
+function wallToUtc(tz,date,min){
+  const[y,mo,d]=date.split('-').map(Number);const g=Date.UTC(y,mo-1,d,Math.floor(min/60),min%60);
+  const o1=offMin(tz,g);let u=g-o1*60000;const o2=offMin(tz,u);if(o2!==o1)u=g-o2*60000;return u;
+}
+function utcToWall(tz,ms){const p=wallParts(tz,ms);return{date:p.year+'-'+pad(p.month)+'-'+pad(p.day),m:(p.hour%24)*60+p.minute}}
 let toastT;
 function toast(msg){const e=document.getElementById('toast');e.textContent=msg;e.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('show'),1800)}
 async function api(method,path,body){
@@ -259,18 +286,21 @@ function route(){
 function createPage(){
   document.title='LockTime';
   const q=new URLSearchParams(location.search).get('from');
-  const S={step:1,name:'',slot:30,n:'',email:'',mode:'dates',sel:new Set(),win:{},defS:'09:00',defE:'18:00',month:null,busy:false,err:''};
+  const S={step:1,name:'',slot:30,n:'',email:'',tz:'Europe/Lisbon',link:'',mode:'dates',sel:new Set(),win:{},defS:'09:00',defE:'18:00',month:null,busy:false,err:''};
   const now=new Date();S.month=utc(now.getFullYear(),now.getMonth(),1);
   const start=async()=>{
     if(q&&/^[a-z0-9]{10}$/.test(q)){
       const r=await api('GET','/events/'+q);
-      if(r.ok){const e=r.data.event;S.name=e.name;S.slot=e.slot;if(e.n)S.n=String(e.n);
+      if(r.ok){const e=r.data.event;S.name=e.name;S.slot=e.slot;S.tz=e.tz;if(e.n)S.n=String(e.n);
         S.defS=e.days[0].s;S.defE=e.days[0].e;S.mode=WEEK.includes(e.days[0].k)?'week':'dates';
         if(S.mode==='week')for(const d of e.days){S.sel.add(d.k);S.win[d.k]={s:d.s,e:d.e}}}
     }
     draw();
   };
   const slotOpts=(sel,from,to)=>{const o=[];for(let m=from;m<=to;m+=S.slot)o.push(h('option',{value:fmtT(m),selected:fmtT(m)===sel},fmtT(m)));return o};
+  // "From" list starts at 09:00 (most used), then later hours, then the early hours at the bottom.
+  const startOpts=sel=>{const o=[],mk=m=>h('option',{value:fmtT(m),selected:fmtT(m)===sel},fmtT(m));
+    for(let m=540;m<=1440-S.slot;m+=S.slot)o.push(mk(m));for(let m=0;m<540;m+=S.slot)o.push(mk(m));return o};
   function steps(){return h('div',{class:'steps'},[1,2,3].map(i=>h('span',{class:i<=S.step?'on':''})))}
   function draw(){
     $app.replaceChildren(
@@ -281,14 +311,18 @@ function createPage(){
     const nm=h('input',{type:'text',id:'evName',maxlength:80,placeholder:t('evNamePh'),value:S.name,autofocus:true});
     nm.addEventListener('input',()=>{S.name=nm.value;nx.disabled=!S.name.trim()});
     nm.addEventListener('keydown',e=>{if(e.key==='Enter'&&S.name.trim()){S.step=2;draw()}});
-    const sl=h('select',{onchange:e=>{S.slot=+e.target.value}},[15,30,60,90].map(v=>h('option',{value:v,selected:v===S.slot},v+' '+t('min'))));
+    const sl=h('select',{onchange:e=>{S.slot=+e.target.value;for(const k of S.sel)S.win[k]={s:S.defS,e:S.defE}}},[15,30,60,90].map(v=>h('option',{value:v,selected:v===S.slot},v+' '+t('min'))));
     const n=h('input',{type:'number',min:1,max:200,value:S.n,inputmode:'numeric',oninput:e=>{S.n=e.target.value}});
     const em=h('input',{type:'email',maxlength:120,value:S.email,autocomplete:'email',oninput:e=>{S.email=e.target.value}});
     const nx=h('button',{class:'pri',disabled:!S.name.trim(),onclick:()=>{S.step=2;draw()}},t('next'));
     return h('div',{class:'card'},steps(),h('h2',{},'1. '+t('s1')),
       h('label',{for:'evName'},t('evName')),nm,
+      h('label',{},t('tzCreate')),tzSelect(S.tz,[myTz()],v=>{S.tz=v},t('tzCreate')),
       h('label',{},t('slotLen')),sl,
-      h('label',{},t('expN')),n,h('div',{class:'small mute'},t('expNh')),
+      h('label',{},t('meetLink')),
+      h('input',{type:'url',maxlength:400,placeholder:'https://…',value:S.link,inputmode:'url',autocomplete:'off',oninput:e=>{S.link=e.target.value}}),
+      h('div',{class:'small mute',style:'margin-top:6px'},t('meetLinkh')),
+      h('label',{},t('expN')),n,
       h('label',{},t('orgMail')),em,h('div',{class:'small mute'},t('orgMailh')),
       h('div',{class:'row',style:'margin-top:20px'},nx));
   }
@@ -322,7 +356,7 @@ function createPage(){
       h('h2',{style:'margin-top:18px'},t('winFor')),
       keys.map(k=>{
         const w=S.win[k]||(S.win[k]={s:S.defS,e:S.defE});
-        const sS=h('select',{'aria-label':t('from'),onchange:e=>{w.s=e.target.value;if(toMin(w.e)<=toMin(w.s)){w.e=fmtT(Math.min(1440,toMin(w.s)+S.slot));draw()}}},slotOpts(w.s,0,1440-S.slot));
+        const sS=h('select',{'aria-label':t('from'),onchange:e=>{w.s=e.target.value;if(toMin(w.e)<=toMin(w.s))w.e=fmtT(Math.min(1440,toMin(w.s)+S.slot));draw()}},startOpts(w.s));
         const sE=h('select',{'aria-label':t('to'),onchange:e=>{w.e=e.target.value}},slotOpts(w.e,toMin(w.s)+S.slot,1440));
         return h('div',{class:'w'},h('b',{},fmtDay(k)),sS,'–',sE);
       }),
@@ -345,9 +379,10 @@ function createPage(){
   async function submit(){
     S.busy=true;S.err='';draw();
     const days=[...S.sel].map(k=>({k,s:S.win[k].s,e:S.win[k].e}));
-    const r=await api('POST','/events',{name:S.name.trim(),days,slot:S.slot,tz:myTz(),n:S.n?+S.n:null,email:S.email.trim(),lang});
+    let link=S.link.trim();if(link&&!/^https?:\/\//i.test(link))link='https://'+link;
+    const r=await api('POST','/events',{name:S.name.trim(),days,slot:S.slot,tz:S.tz,n:S.n?+S.n:null,email:S.email.trim(),lang,link});
     S.busy=false;
-    if(!r.ok){S.err=errMsg(r);draw();return}
+    if(!r.ok){S.err=r.data&&r.data.error==='link'?t('badLink'):errMsg(r);draw();return}
     LS('lt_admin_'+r.data.id,r.data.admin);
     S.id=r.data.id;S.step=3;draw();
   }
@@ -374,6 +409,7 @@ function createPage(){
 let pollT=null;
 function eventPage(id){
   const S={id,ev:null,resp:[],tab:'mine',name:LS('lt_name_'+id)||'',pw:'',token:LS('lt_tok_'+id)||'',
+    vtz:(()=>{const z=LS('lt_vtz_'+id);try{if(z)new Intl.DateTimeFormat('en',{timeZone:z});return z||null}catch{return null}})(),
     layout:LS('lt_layout')==='cal'?'cal':'slide',mine:new Set(),stat:'',err:'',needPw:false,weekPage:0,gWeek:0,focus:null,filter:null,dirty:false,saveT:null,painting:null,loaded:false};
   const admin=LS('lt_admin_'+id);
   const load=async(first)=>{
@@ -394,27 +430,51 @@ function eventPage(id){
 
   /* geometry */
   const isWeekMode=()=>WEEK.includes(S.ev.days[0].k);
-  function weeks(){
-    if(isWeekMode())return[{cols:WEEK.map(k=>({k,on:S.ev.days.some(d=>d.k===k)}))}];
-    const byMon=new Map();
+  // Time zone the table is shown in. Answers are always stored in the event's own zone.
+  const viewTz=()=>isWeekMode()?S.ev.tz:(S.vtz||S.ev.tz);
+  // Projects every event slot into the viewer's zone: [{k: viewer date, slots:[{m: minute of day, key: event key}]}]
+  function project(){
+    const ck=viewTz()+'|'+S.ev.tz;if(S._pk===ck&&S._pv)return S._pv;
+    const same=viewTz()===S.ev.tz,map=new Map(),out=[];
     for(const d of S.ev.days){
+      for(let m=toMin(d.s);m<toMin(d.e);m+=S.ev.slot){
+        const key=d.k+'|'+fmtT(m);let vd=d.k,vm=m;
+        if(!same&&!isWeekMode()){const w=utcToWall(viewTz(),wallToUtc(S.ev.tz,d.k,m));vd=w.date;vm=w.m}
+        if(!map.has(vd)){const o={k:vd,slots:[]};map.set(vd,o);out.push(o)}
+        map.get(vd).slots.push({m:vm,key});
+      }
+    }
+    out.sort((a,b)=>WEEK.includes(a.k)?WEEK.indexOf(a.k)-WEEK.indexOf(b.k):a.k<b.k?-1:1);
+    for(const o of out)o.slots.sort((a,b)=>a.m-b.m);
+    S._pk=ck;S._pv=out;return out;
+  }
+  // Display (viewer-zone) date and minute for an event key.
+  function disp(key){
+    const[k,tm]=key.split('|');if(isWeekMode()||viewTz()===S.ev.tz)return{date:k,m:toMin(tm)};
+    const w=utcToWall(viewTz(),wallToUtc(S.ev.tz,k,toMin(tm)));return{date:w.date,m:w.m};
+  }
+  function weeks(){
+    const P=project();
+    if(isWeekMode())return[{cols:WEEK.map(k=>({k,on:P.some(d=>d.k===k)}))}];
+    const byMon=new Map();
+    for(const d of P){
       const dt=parseISO(d.k);const mon=iso(utc(dt.getUTCFullYear(),dt.getUTCMonth(),dt.getUTCDate()-dowIdx(dt)));
       byMon.set(mon,1);
     }
     return[...byMon.keys()].sort().map(mon=>{
       const m=parseISO(mon);
-      return{mon,cols:[0,1,2,3,4,5,6].map(i=>{const k=iso(utc(m.getUTCFullYear(),m.getUTCMonth(),m.getUTCDate()+i));return{k,on:S.ev.days.some(d=>d.k===k)}})};
+      return{mon,cols:[0,1,2,3,4,5,6].map(i=>{const k=iso(utc(m.getUTCFullYear(),m.getUTCMonth(),m.getUTCDate()+i));return{k,on:P.some(d=>d.k===k)}})};
     });
   }
   function firstWeek(){const w=weeks();const td=todayISO();const i=w.findIndex(x=>x.cols.some(c=>c.on&&c.k>=td));return i<0?0:i}
-  const dayOf=k=>S.ev.days.find(d=>d.k===k);
+  const dayOf=k=>project().find(d=>d.k===k);
 
   function gridFor(page,mode){
     const slide=S.layout==='slide';
-    const W=slide?{cols:[...S.ev.days].sort((a,b)=>WEEK.includes(a.k)?WEEK.indexOf(a.k)-WEEK.indexOf(b.k):a.k<b.k?-1:1).map(d=>({k:d.k,on:true}))}:(weeks()[page]||weeks()[0]);
+    const W=slide?{cols:project().map(d=>({k:d.k,on:true}))}:(weeks()[page]||weeks()[0]);
     const act=W.cols.filter(c=>c.on).map(c=>dayOf(c.k));
-    const minS=Math.min(...act.map(d=>toMin(d.s))),maxE=Math.max(...act.map(d=>toMin(d.e)));
-    const rows=[];for(let m=minS;m<maxE;m+=S.ev.slot)rows.push(m);
+    const rows=[...new Set(act.flatMap(d=>d.slots.map(s=>s.m)))].sort((a,b)=>a-b);
+    const showAll=S.ev.slot>=60||rows.every(m=>m%60!==0);
     const cols=slide?`52px repeat(${W.cols.length},minmax(76px,1fr))`:`46px repeat(7,minmax(0,1fr))`;
     const el=h('div',{class:'grid'+(mode==='view'?' view':'')+(slide?' slide':''),style:`grid-template-columns:${cols}`+(slide?';min-width:0':''),role:'grid'});
     el.append(h('div',{class:'corner'}));
@@ -423,14 +483,14 @@ function eventPage(id){
       el.append(h('div',{class:'gh'+(c.on?'':' off')},
         isWeekMode()?h('b',{},t('dow')[WEEK.indexOf(c.k)]):[h('b',{},t('dow')[dowIdx(d)]),pad(d.getUTCDate())+'/'+pad(d.getUTCMonth()+1)]));
     }
-    rows.forEach((m,ri)=>{
-      const full=m%60===0;
-      el.append(h('div',{class:'tl'},full||S.ev.slot>=60||ri===0?fmtT(m):''));
+    rows.forEach(m=>{
+      el.append(h('div',{class:'tl'},showAll||m%60===0?fmtT(m):''));
       for(const c of W.cols){
         const d=c.on?dayOf(c.k):null;
-        if(!d||m<toMin(d.s)||m>=toMin(d.e)){el.append(h('div',{class:'cell void'}));continue}
-        const key=c.k+'|'+fmtT(m);
-        el.append(h('div',{class:'cell',dataset:{key},role:'gridcell',tabindex:'-1','aria-label':fmtDay(c.k)+' '+fmtT(m)}));
+        const sl=d&&d.slots.find(x=>x.m===m);
+        if(!sl){el.append(h('div',{class:'cell void'}));continue}
+        const lbl=fmtDay(c.k)+' '+fmtT(m);
+        el.append(h('div',{class:'cell',dataset:{key:sl.key,lbl},role:'gridcell',tabindex:'-1','aria-label':lbl}));
       }
     });
     return el;
@@ -445,6 +505,7 @@ function eventPage(id){
       h('div',{class:'row'},
         h('button',{class:'pri',onclick:()=>copyText(url)},t('copy')),
         navigator.share?h('button',{onclick:()=>navigator.share({title:ev.name,url}).catch(()=>{})},t('share')):null)];
+    if(ev.link)children.splice(2,0,h('div',{class:'meet'},h('b',{},t('joinMeeting')+': '),h('a',{href:ev.link,target:'_blank',rel:'noopener noreferrer nofollow'},ev.link)));
     if(ev.locked)children.push(lockedBanner());
     if(admin&&!S.token)children.push(h('div',{class:'note'},t('yourEvent')));
     children.push(h('div',{class:'tabs',role:'tablist'},
@@ -460,7 +521,17 @@ function eventPage(id){
     const tabs=document.querySelectorAll('.tabs button');if(tabs[1])tabs[1].textContent=t('tGroup')+' ('+S.resp.length+')';
     drawGroup();
   }
-  const tzLine=()=>{const mz=myTz();return h('div',{class:'small mute',style:'margin:8px 0'},t('tzNote')+' '+S.ev.tz+(mz!==S.ev.tz?' · '+t('yourTz')+' '+mz:''))};
+  const redraw=()=>{S.tab==='mine'?drawMine2():drawGroup()};
+  const setVtz=v=>{S.vtz=v;LS('lt_vtz_'+id,v);redraw()};
+  // One line: hint + "Times are shown in [zone]" with a zone picker (the table adapts to the chosen zone).
+  const tzBar=hint=>{
+    const wk=isWeekMode(),vz=viewTz(),mz=myTz();
+    return h('div',{class:'tzbar mute'},
+      hint?h('span',{},t('paintHint')):null,
+      h('span',{},t('tzNote')),
+      wk?h('b',{},S.ev.tz):tzSelect(vz,[S.ev.tz,mz],setVtz,t('tzNote')),
+      !wk&&vz!==mz?h('button',{class:'sm',type:'button',onclick:()=>setVtz(mz)},t('myTzBtn')):null);
+  };
 
   /* ---------- your availability ---------- */
   function drawMine(){
@@ -478,7 +549,7 @@ function eventPage(id){
       h('label',{for:'pw'},t('password')),pw,h('div',{class:'small mute'},t('pwHint')),
       h('div',{class:'row',style:'margin-top:8px'},unlock),errEl,statEl),
       h('div',{class:'card'},
-        h('div',{class:'mute small hint'},t('paintHint')),tzLine(),
+        tzBar(true),
         layoutToggle(()=>drawMine2()),
         weekNav('weekPage',()=>drawMine2()),
         h('div',{class:'gridwrap',id:'gw'},grid)));
@@ -605,7 +676,7 @@ function eventPage(id){
       const k=c.dataset.key;const yes=list.filter(r=>r.slots.includes(k)),no=list.filter(r=>!r.slots.includes(k));
       const n=cnt.get(k)||0;
       document.getElementById('barI').style.width=(total?n/total*100:0)+'%';
-      document.getElementById('barL').textContent=n+' '+t('ofN')+' '+total+' '+t('available')+' · '+fmtDay(k.split('|')[0])+' '+k.split('|')[1];
+      document.getElementById('barL').textContent=n+' '+t('ofN')+' '+total+' '+t('available')+' · '+c.dataset.lbl;
       const iEl=document.getElementById('info');iEl.replaceChildren(
         h('div',{},h('b',{class:'ok'},t('freeNow')+': '),yes.length?yes.map(r=>r.name).join(', '):'—'),
         h('div',{},h('b',{class:'badc'},t('busyNow')+': '),no.length?no.map(r=>r.name).join(', '):'—'));
@@ -616,7 +687,7 @@ function eventPage(id){
       h('div',{class:'small mute'},t('filter')),chips,
       all.length?null:h('div',{class:'mute'},t('noOne')),
       info,bar,barL,
-      layoutToggle(drawGroup),
+      tzBar(false),layoutToggle(drawGroup),
       weekNav('gWeek',drawGroup),
       h('div',{class:'gridwrap'},grid),
       h('div',{class:'legend'},t('shortL'),h('i'),t('shortM'))));
@@ -646,7 +717,7 @@ function eventPage(id){
     if(!top.length)card.append(h('div',{class:'mute'},t('bestNone')));
     for(const r of top){
       card.append(h('div',{class:'best'},
-        h('div',{},h('b',{},fmtDay(r.k)),' ',fmtT(r.start)+'–'+fmtT(r.start+r.len*S.ev.slot),' ',h('span',{class:'pill'},r.c+' '+t('ofN')+' '+all.length))
+        h('div',{},h('b',{},fmtDay(disp(r.key).date)),' ',fmtT(disp(r.key).m)+'–'+fmtT((disp(r.key).m+r.len*S.ev.slot)%1440),' ',h('span',{class:'pill'},r.c+' '+t('ofN')+' '+all.length))
         ,admin&&!isWeekMode()?h('button',{class:'sm',onclick:()=>lock({key:r.key,len:r.len})},t('lockThis')):null));
     }
     return card;
@@ -679,7 +750,8 @@ function eventPage(id){
         'DTSTART;TZID='+S.ev.tz+':'+sT,'DTEND;TZID='+S.ev.tz+':'+eT,'SUMMARY:'+title.replace(/[,;\\]/g,' '),'END:VEVENT','END:VCALENDAR'].join('\r\n');
       const a=h('a',{href:URL.createObjectURL(new Blob([body],{type:'text/calendar'})),download:'locktime.ics'});document.body.append(a);a.click();a.remove();
     };
-    return h('div',{class:'banner'},h('b',{},t('locked')+': '),fmtDay(k)+' '+fmtT(sM)+'–'+fmtT(eM%1440)+' ('+S.ev.tz+')',
+    const dd=disp(L.key);
+    return h('div',{class:'banner'},h('b',{},t('locked')+': '),fmtDay(dd.date)+' '+fmtT(dd.m)+'–'+fmtT((dd.m+L.len*S.ev.slot)%1440)+' ('+viewTz()+')',
       h('div',{class:'row',style:'margin-top:10px'},
         h('a',{class:'btn sm',href:g,target:'_blank',rel:'noopener'},t('addG')),
         h('a',{class:'btn sm',href:o,target:'_blank',rel:'noopener'},t('addO')),
