@@ -566,7 +566,7 @@ function eventPage(id){
     });
     const show=c=>{
       grid.querySelectorAll('.cell.hv').forEach(x=>x.classList.remove('hv'));c.classList.add('hv');
-      const k=c.dataset.key;const yes=all.filter(r=>r.slots.includes(k)),no=all.filter(r=>!r.slots.includes(k));
+      const k=c.dataset.key;const yes=list.filter(r=>r.slots.includes(k)),no=list.filter(r=>!r.slots.includes(k));
       const n=cnt.get(k)||0;
       document.getElementById('barI').style.width=(total?n/total*100:0)+'%';
       document.getElementById('barL').textContent=n+' '+t('ofN')+' '+total+' '+t('available')+' · '+fmtDay(k.split('|')[0])+' '+k.split('|')[1];
