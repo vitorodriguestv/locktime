@@ -56,6 +56,9 @@ input[type=text],input[type=email],input[type=password],input[type=number],input
 .wins .w b{min-width:110px}
 .wins select{width:auto;min-width:92px}
 .linkbox{font-size:clamp(1.3rem,5.5vw,1.9rem);font-weight:900;word-break:break-all;background:var(--bg);border:1px dashed var(--acc);border-radius:var(--r);padding:18px 20px;margin:14px 0 18px;letter-spacing:-.01em}
+.linkrow{display:flex;gap:10px;align-items:stretch;margin:14px 0 18px}
+.linkrow .linkbox{flex:1;min-width:0;margin:0}
+.linkrow .copybtn{min-height:0;padding:0 22px;font-size:1rem}
 .tabs{display:flex;gap:8px;margin:22px 0}
 .tabs button{flex:1}
 .tabs button.on{background:var(--acc);border-color:var(--acc);color:var(--acc-t);font-weight:700}
@@ -129,7 +132,7 @@ const T={en:{
  s3a:'Add your own availability',s3aSub:'Optional. You are not in the event until you add your times. You can also do it later from the same link.',
  addMine:'Add my availability',s3b:'Share the link',s3bSub:'Send it to everyone you want to invite. It works with or without your own times added.',
  yourEvent:'You created this event. Your own availability is not added yet.',viewCal:'Calendar',viewSlide:'Slider',
- meetLink:'Meeting link (optional)',meetLinkh:'Zoom, Teams, Google Meet… Anyone with the event link will see it.',joinMeeting:'Meeting link',badLink:'That meeting link is not valid.',
+ copyShort:'Copy',meetLink:'Meeting link (optional)',meetLinkh:'Zoom, Teams, Google Meet… Anyone with the event link will see it.',joinMeeting:'Meeting link',badLink:'That meeting link is not valid.',
  tzCreate:'Time zone of the event',myTzBtn:'Use my time zone',yourTime:'your time',
 expNh:'Shows "X of N answered".',
  orgMail:'Your email (optional)',orgMailh:'We email you once when everyone has answered. Not shown to others.',
@@ -167,7 +170,7 @@ expNh:'Shows "X of N answered".',
  s3a:'Adicione a sua disponibilidade',s3aSub:'Opcional. Só entra no evento quando adicionar as suas horas. Também pode fazê-lo mais tarde, pela mesma ligação.',
  addMine:'Adicionar a minha disponibilidade',s3b:'Partilhe a ligação',s3bSub:'Envie-a a todos os convidados. Funciona com ou sem as suas horas já adicionadas.',
  yourEvent:'Criou este evento. A sua disponibilidade ainda não foi adicionada.',viewCal:'Calendário',viewSlide:'Deslizar',
- meetLink:'Ligação da reunião (opcional)',meetLinkh:'Zoom, Teams, Google Meet… Todos os que tiverem a ligação do evento vão vê-la.',joinMeeting:'Ligação da reunião',badLink:'A ligação da reunião não é válida.',
+ copyShort:'Copiar',meetLink:'Ligação da reunião (opcional)',meetLinkh:'Zoom, Teams, Google Meet… Todos os que tiverem a ligação do evento vão vê-la.',joinMeeting:'Ligação da reunião',badLink:'A ligação da reunião não é válida.',
  tzCreate:'Fuso horário do evento',myTzBtn:'Usar o meu fuso horário',yourTime:'a sua hora',
 expNh:'Mostra "X de N responderam".',
  orgMail:'O seu email (opcional)',orgMailh:'Enviamos um email quando todos responderem. Não é mostrado a outros.',
@@ -270,6 +273,11 @@ async function copyText(s){
     const i=h('input',{value:s});document.body.append(i);i.select();document.execCommand('copy');i.remove();
   }
   toast(t('copied'));
+}
+// Event link with a Copy button right next to it.
+function linkRow(url,id){
+  return h('div',{class:'linkrow'},h('div',{class:'linkbox',id},url),
+    h('button',{class:'pri copybtn',type:'button','aria-label':t('copy'),onclick:()=>copyText(url)},t('copyShort')));
 }
 const errMsg=r=>r.status===429?t('rate'):t('err');
 
@@ -395,10 +403,8 @@ function createPage(){
         h('a',{class:'btn pri',href:'/e/'+S.id},t('addMine'))),
       h('div',{class:'steph',style:'margin-top:36px'},h('b',{},'B'),h('h3',{},t('s3b'))),
       h('div',{class:'mute'},t('s3bSub')),
-      h('div',{class:'linkbox',id:'theLink'},url),
-      h('div',{class:'row'},
-        h('button',{class:'pri',onclick:()=>copyText(url)},t('copy')),
-        navigator.share?h('button',{onclick:()=>navigator.share({title:S.name,url}).catch(()=>{})},t('share')):null),
+      linkRow(url,'theLink'),
+      navigator.share?h('div',{class:'row'},h('button',{onclick:()=>navigator.share({title:S.name,url}).catch(()=>{})},t('share'))):null,
       h('p',{class:'small mute',style:'margin-top:20px'},t('keepAdmin')),
       h('p',{class:'small mute'},t('expires')));
   }
@@ -501,11 +507,12 @@ function eventPage(id){
     const ev=S.ev;
     const url=origin+'/e/'+id;
     const children=[h('h1',{},ev.name),
-      h('div',{class:'linkbox'},url),
-      h('div',{class:'row'},
-        h('button',{class:'pri',onclick:()=>copyText(url)},t('copy')),
-        navigator.share?h('button',{onclick:()=>navigator.share({title:ev.name,url}).catch(()=>{})},t('share')):null)];
-    if(ev.link)children.splice(2,0,h('div',{class:'meet'},h('b',{},t('joinMeeting')+': '),h('a',{href:ev.link,target:'_blank',rel:'noopener noreferrer nofollow'},ev.link)));
+      linkRow(url),
+      navigator.share?h('div',{class:'row',style:'margin-bottom:18px'},h('button',{onclick:()=>navigator.share({title:ev.name,url}).catch(()=>{})},t('share'))):null];
+    if(ev.link)children.splice(2,0,h('div',{class:'meet'},
+      h('div',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap'},
+        h('div',{style:'min-width:0'},h('b',{},t('joinMeeting')+': '),h('a',{href:ev.link,target:'_blank',rel:'noopener noreferrer nofollow'},ev.link)),
+        h('button',{class:'sm',type:'button',onclick:()=>copyText(ev.link)},t('copyShort')))));
     if(ev.locked)children.push(lockedBanner());
     if(admin&&!S.token)children.push(h('div',{class:'note'},t('yourEvent')));
     children.push(h('div',{class:'tabs',role:'tablist'},
@@ -513,7 +520,7 @@ function eventPage(id){
       h('button',{class:S.tab==='group'?'on':'',role:'tab',onclick:()=>{S.tab='group';S.gWeek=S.gWeek??0;draw();load(false)}},t('tGroup')+' ('+S.resp.length+')')));
     children.push(h('div',{id:'tabBody'}));
     children.push(h('p',{class:'small mute',style:'margin-top:24px'},t('expires'),' ',h('a',{href:'/?from='+id},t('template'))));
-    $app.replaceChildren(...children);
+    $app.replaceChildren(...children.filter(Boolean));
     S.tab==='mine'?drawMine():drawGroup();
   }
   function softRefresh(){
