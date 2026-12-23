@@ -217,7 +217,7 @@ async function saveResponse(db, request, env, ctx, id) {
   if (!b) return fail(400, 'bad json');
   const name = line(b.name, 40);
   if (!name) return fail(400, 'name');
-  const slots = [...new Set((Array.isArray(b.slots) ? b.slots : []).map(String))]
+  let slots = [...new Set((Array.isArray(b.slots) ? b.slots : []).map(String))]
     .filter((k) => validSlot(ev.days, ev.slot, k)).slice(0, 3000);
   const row = await db.prepare('SELECT * FROM responses WHERE event_id=? AND name=?').bind(id, name).first();
   const pw = String(b.password || '').slice(0, 100);
@@ -232,6 +232,7 @@ async function saveResponse(db, request, env, ctx, id) {
       // Name taken by someone on another device, no password set.
       return fail(409, 'taken');
     }
+    if (!Array.isArray(b.slots)) slots = JSON.parse(row.slots);  // only signing in: the saved times stay
     pw_hash = row.pw_hash; pw_salt = row.pw_salt; token_hash = row.token_hash;
   } else {
     const c = await db.prepare('SELECT COUNT(*) AS c FROM responses WHERE event_id=?').bind(id).first();
@@ -264,7 +265,7 @@ async function saveResponse(db, request, env, ctx, id) {
       }
     }
   }
-  return json({ ok: true, token: newToken });
+  return json({ ok: true, token: newToken, slots });
 }
 
 async function adminCheck(ev, admin) {
@@ -278,8 +279,8 @@ async function lockEvent(db, request, id) {
   if (!(await adminCheck(ev, b.admin))) return fail(403, 'admin');
   let value = null;
   if (b.slot) {
-    const len = Math.max(1, Math.min(48, parseInt(b.slot.len, 10) || 1));
-    if (!validSlot(ev.days, ev.slot, b.slot.key)) return fail(400, 'slot');
+    const len = Math.max(1, Math.min(96, parseInt(b.slot.len, 10) || 1));
+    if (!validSlot(ev.days, ev.slot, b.slot.key) || !DATE_RE.test(b.slot.key.split('|')[0])) return fail(400, 'slot');
     value = JSON.stringify({ key: b.slot.key, len });
   }
   await db.prepare('UPDATE events SET locked=? WHERE id=?').bind(value, id).run();

@@ -72,6 +72,17 @@ test('names, passwords and devices', async () => {
   assert.equal((await put(s, e.id, { name: 'Rui', password: 'later' })).status, 200);
 });
 
+test('signing in on another device keeps the newest times; weekly events have no final time', async () => {
+  const s = await site(); const e = await s.call('POST', '/events', ev());
+  const a = await put(s, e.id, { name: 'Ana', password: 'pw' });
+  await put(s, e.id, { name: 'Ana', token: a.token, slots: ['2027-01-04|10:00'] });
+  const b = await s.call('PUT', `/events/${e.id}/responses`, { name: 'Ana', password: 'pw' });
+  assert.deepEqual([b.status, b.slots], [200, ['2027-01-04|10:00']]);
+  assert.deepEqual((await s.call('GET', '/events/' + e.id)).responses[0].slots, ['2027-01-04|10:00']);
+  const w = await s.call('POST', '/events', ev({ days: [{ k: 'mon', s: '09:00', e: '12:00' }] }));
+  assert.equal((await s.call('POST', `/events/${w.id}/lock`, { admin: w.admin, slot: { key: 'mon|09:00', len: 1 } })).status, 400);
+});
+
 test('two people with the same new name at once', async () => {
   const s = await site(); const e = await s.call('POST', '/events', ev());
   const r = await Promise.all([put(s, e.id, { name: 'Eva' }), put(s, e.id, { name: 'Eva' }, '2.2.2.2')]);

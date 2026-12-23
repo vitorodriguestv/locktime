@@ -263,7 +263,8 @@ function utcToWall(tz,ms){const p=wallParts(tz,ms);return{date:p.year+'-'+pad(p.
 let toastT;
 function toast(msg){const e=document.getElementById('toast');e.textContent=msg;e.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('show'),1800)}
 async function api(method,path,body){
-  const r=await fetch('/api'+path,{method,headers:body?{'content-type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  let r;
+  try{r=await fetch('/api'+path,{method,headers:body?{'content-type':'application/json'}:{},body:body?JSON.stringify(body):undefined})}catch{return{ok:false,status:0,data:{}}}
   let data={};try{data=await r.json()}catch{}
   return{ok:r.ok,status:r.status,data};
 }
@@ -319,7 +320,7 @@ function createPage(){
     const nm=h('input',{type:'text',id:'evName',maxlength:80,placeholder:t('evNamePh'),value:S.name,autofocus:true});
     nm.addEventListener('input',()=>{S.name=nm.value;nx.disabled=!S.name.trim()});
     nm.addEventListener('keydown',e=>{if(e.key==='Enter'&&S.name.trim()){S.step=2;draw()}});
-    const sl=h('select',{onchange:e=>{S.slot=+e.target.value;for(const k of S.sel)S.win[k]={s:S.defS,e:S.defE}}},[15,30,60,90].map(v=>h('option',{value:v,selected:v===S.slot},v+' '+t('min'))));
+    const sl=h('select',{onchange:e=>{S.slot=+e.target.value;S.defS='09:00';S.defE='18:00';S.win={};for(const k of S.sel)S.win[k]={s:S.defS,e:S.defE}}},[15,30,60,90].map(v=>h('option',{value:v,selected:v===S.slot},v+' '+t('min'))));
     const n=h('input',{type:'number',min:1,max:200,value:S.n,inputmode:'numeric',oninput:e=>{S.n=e.target.value}});
     const em=h('input',{type:'email',maxlength:120,value:S.email,autocomplete:'email',oninput:e=>{S.email=e.target.value}});
     const nx=h('button',{class:'pri',disabled:!S.name.trim(),onclick:()=>{S.step=2;draw()}},t('next'));
@@ -416,12 +417,13 @@ let pollT=null;
 function eventPage(id){
   const S={id,ev:null,resp:[],tab:'mine',name:LS('lt_name_'+id)||'',pw:'',token:LS('lt_tok_'+id)||'',
     vtz:(()=>{const z=LS('lt_vtz_'+id);try{if(z)new Intl.DateTimeFormat('en',{timeZone:z});return z||null}catch{return null}})(),
-    layout:LS('lt_layout')==='cal'?'cal':'slide',mine:new Set(),stat:'',err:'',needPw:false,weekPage:0,gWeek:0,focus:null,filter:null,dirty:false,saveT:null,painting:null,loaded:false};
+    layout:LS('lt_layout')==='cal'?'cal':'slide',mine:new Set(),stat:'',err:'',needPw:false,weekPage:0,gWeek:0,focus:null,filter:null,dirty:false,saveT:null,saving:false,next:null,savedName:LS('lt_name_'+id)||'',painting:null,loaded:false};
   const admin=LS('lt_admin_'+id);
   const load=async(first)=>{
     const r=await api('GET','/events/'+id);
     if(!r.ok){
       if(r.status===404){$app.replaceChildren(h('div',{class:'card'},h('h1',{},t('notFound')),h('p',{class:'mute'},t('notFoundSub')),h('a',{class:'btn pri',href:'/'},t('home'))))}
+      else if(first)$app.replaceChildren(h('div',{class:'card'},h('p',{},errMsg(r)),h('button',{class:'pri',onclick:()=>load(true)},'↻')));
       return;
     }
     S.ev=r.data.event;S.resp=r.data.responses;
@@ -447,7 +449,9 @@ function eventPage(id){
         const key=d.k+'|'+fmtT(m);let vd=d.k,vm=m;
         if(!same&&!isWeekMode()){const w=utcToWall(viewTz(),wallToUtc(S.ev.tz,d.k,m));vd=w.date;vm=w.m}
         if(!map.has(vd)){const o={k:vd,slots:[]};map.set(vd,o);out.push(o)}
-        map.get(vd).slots.push({m:vm,key});
+        // The hour that comes twice when the clocks go back: the second one gets its own row (+0.5).
+        const L=map.get(vd).slots;if(L.some(x=>x.m===vm))vm+=.5;
+        L.push({m:vm,key});
       }
     }
     out.sort((a,b)=>WEEK.includes(a.k)?WEEK.indexOf(a.k)-WEEK.indexOf(b.k):a.k<b.k?-1:1);
@@ -490,12 +494,12 @@ function eventPage(id){
         isWeekMode()?h('b',{},t('dow')[WEEK.indexOf(c.k)]):[h('b',{},t('dow')[dowIdx(d)]),pad(d.getUTCDate())+'/'+pad(d.getUTCMonth()+1)]));
     }
     rows.forEach(m=>{
-      el.append(h('div',{class:'tl'},showAll||m%60===0?fmtT(m):''));
+      el.append(h('div',{class:'tl'},showAll||Math.floor(m)%60===0?fmtT(Math.floor(m)):''));
       for(const c of W.cols){
         const d=c.on?dayOf(c.k):null;
         const sl=d&&d.slots.find(x=>x.m===m);
         if(!sl){el.append(h('div',{class:'cell void'}));continue}
-        const lbl=fmtDay(c.k)+' '+fmtT(m);
+        const lbl=fmtDay(c.k)+' '+fmtT(Math.floor(m));
         el.append(h('div',{class:'cell',dataset:{key:sl.key,lbl},role:'gridcell',tabindex:'-1','aria-label':lbl}));
       }
     });
@@ -513,7 +517,7 @@ function eventPage(id){
       h('div',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap'},
         h('div',{style:'min-width:0'},h('b',{},t('joinMeeting')+': '),h('a',{href:ev.link,target:'_blank',rel:'noopener noreferrer nofollow'},ev.link)),
         h('button',{class:'sm',type:'button',onclick:()=>copyText(ev.link)},t('copyShort')))));
-    if(ev.locked)children.push(lockedBanner());
+    children.push(h('div',{id:'lockBox'},ev.locked?lockedBanner():null));
     if(admin&&!S.token)children.push(h('div',{class:'note'},t('yourEvent')));
     children.push(h('div',{class:'tabs',role:'tablist'},
       h('button',{class:S.tab==='mine'?'on':'',role:'tab',onclick:()=>{S.tab='mine';draw()}},t('tYour')),
@@ -523,13 +527,15 @@ function eventPage(id){
     $app.replaceChildren(...children.filter(Boolean));
     S.tab==='mine'?drawMine():drawGroup();
   }
+  const drawLock=()=>{const b=document.getElementById('lockBox');if(b)b.replaceChildren(...(S.ev.locked?[lockedBanner()]:[]))};
   function softRefresh(){
     if(S.tab!=='group')return;
+    drawLock();
     const tabs=document.querySelectorAll('.tabs button');if(tabs[1])tabs[1].textContent=t('tGroup')+' ('+S.resp.length+')';
     drawGroup();
   }
   const redraw=()=>{S.tab==='mine'?drawMine2():drawGroup()};
-  const setVtz=v=>{S.vtz=v;LS('lt_vtz_'+id,v);redraw()};
+  const setVtz=v=>{S.vtz=v;LS('lt_vtz_'+id,v);const n=weeks().length-1;S.weekPage=Math.min(S.weekPage,n);S.gWeek=Math.min(S.gWeek,n);drawLock();redraw()};
   // One line: hint + "Times are shown in [zone]" with a zone picker (the table adapts to the chosen zone).
   const tzBar=hint=>{
     const wk=isWeekMode(),vz=viewTz(),mz=myTz();
@@ -545,7 +551,11 @@ function eventPage(id){
     const body=document.getElementById('tabBody');
     const nm=h('input',{type:'text',id:'nm',maxlength:40,value:S.name,autocomplete:'nickname',placeholder:t('yourName')});
     const pw=h('input',{type:'password',id:'pw',maxlength:100,value:S.pw,autocomplete:'new-password'});
-    nm.addEventListener('input',()=>{S.name=nm.value.trim();S.needPw=false;S.err='';stat();if(S.name)checkName()});
+    nm.addEventListener('input',()=>{
+      if(S.saveT){clearTimeout(S.saveT);S.saveT=null;save()}   // what was painted belongs to the name before this change
+      S.name=nm.value.trim();S.needPw=false;S.err='';S.stat='';
+      if(!own()){S.mine=new Set();paintMine()}
+      stat();if(S.name)checkName()});
     pw.addEventListener('input',()=>{S.pw=pw.value});
     const statEl=h('div',{class:'stat',id:'stat','aria-live':'polite'});
     const errEl=h('div',{class:'err',id:'errEl'});
@@ -586,17 +596,18 @@ function eventPage(id){
   function paintMine(){
     document.querySelectorAll('#gw .cell[data-key]').forEach(c=>c.classList.toggle('on',S.mine.has(c.dataset.key)));
   }
+  const own=()=>!!S.token&&S.savedName===S.name;   // this device holds the key of the typed name
   function checkName(){
     const me=S.resp.find(x=>x.name===S.name);
     if(!me){S.needPw=false;S.err='';stat();return}
-    if(S.token&&LS('lt_name_'+id)===S.name){S.mine=new Set(me.slots);paintMine();S.err='';S.needPw=false;stat();return}
+    if(own()){S.mine=new Set(me.slots);paintMine();S.err='';S.needPw=false;stat();return}
     if(me.pw){S.needPw=true;S.err=t('needPw')}else{S.needPw=false;S.err=t('taken')}
     stat();
   }
   async function doUnlock(){
     const me=S.resp.find(x=>x.name===S.name);if(!me)return;
-    const r=await api('PUT','/events/'+id+'/responses',{name:S.name,password:S.pw,slots:me.slots,tz:myTz()});
-    if(r.ok){S.token=r.data.token;LS('lt_tok_'+id,S.token);LS('lt_name_'+id,S.name);S.mine=new Set(me.slots);S.needPw=false;S.err='';paintMine();S.stat=t('saved')}
+    const r=await api('PUT','/events/'+id+'/responses',{name:S.name,password:S.pw,tz:myTz()});
+    if(r.ok){S.token=r.data.token;S.savedName=S.name;LS('lt_tok_'+id,S.token);LS('lt_name_'+id,S.name);me.slots=r.data.slots;S.mine=new Set(me.slots);S.needPw=false;S.err='';paintMine();S.stat=t('saved')}
     else S.err=r.status===401?t('wrongPw'):errMsg(r);
     stat();
   }
@@ -605,7 +616,7 @@ function eventPage(id){
     grid.addEventListener('pointerdown',e=>{
       const c=e.target.closest('.cell[data-key]');if(!c)return;
       if(!S.name){document.getElementById('nm').focus();return}
-      if(S.needPw||(S.resp.some(x=>x.name===S.name)&&!S.token))return;
+      if(S.needPw||(S.resp.some(x=>x.name===S.name)&&!own()))return;
       e.preventDefault();grid.setPointerCapture(e.pointerId);
       S.painting=!S.mine.has(c.dataset.key);apply(c);last={x:e.clientX,y:e.clientY};
     });
@@ -627,20 +638,28 @@ function eventPage(id){
   }
   function queueSave(){
     clearTimeout(S.saveT);S.stat=t('saving');stat();
-    S.saveT=setTimeout(save,300);
+    S.saveT=setTimeout(()=>{S.saveT=null;save()},300);
   }
-  async function save(){
-    if(!S.name)return;
-    const r=await api('PUT','/events/'+id+'/responses',{name:S.name,password:S.pw,token:S.token,slots:[...S.mine],tz:myTz()});
+  // One save at a time: a second one sent before the first gave its key would look like another person.
+  async function save(a={name:S.name,pw:S.pw,slots:[...S.mine]}){
+    if(!a.name)return;
+    if(S.saving){S.next=a;return}
+    S.saving=true;
+    const r=await api('PUT','/events/'+id+'/responses',{name:a.name,password:a.pw,token:S.savedName===a.name?S.token:'',slots:a.slots,tz:myTz()});
+    S.saving=false;
+    const here=S.name===a.name;
     if(r.ok){
-      S.token=r.data.token;LS('lt_tok_'+id,S.token);LS('lt_name_'+id,S.name);S.dirty=false;S.stat=t('saved');S.err='';
-      const i=S.resp.findIndex(x=>x.name===S.name);const row={name:S.name,tz:myTz(),slots:[...S.mine],pw:!!S.pw};
+      S.token=r.data.token;S.savedName=a.name;LS('lt_tok_'+id,S.token);LS('lt_name_'+id,a.name);
+      if(here&&!S.next&&!S.saveT)S.dirty=false;
+      if(here){S.stat=t('saved');S.err=''}
+      const i=S.resp.findIndex(x=>x.name===a.name);const row={name:a.name,tz:myTz(),slots:a.slots,pw:!!a.pw};
       if(i<0)S.resp.push(row);else S.resp[i]={...S.resp[i],slots:row.slots};
       const tb=document.querySelectorAll('.tabs button')[1];if(tb)tb.textContent=t('tGroup')+' ('+S.resp.length+')';
-    }else{
+    }else if(here){
       if(r.status===409){S.err=t('taken')}else if(r.status===401){S.needPw=true;S.err=S.pw?t('wrongPw'):t('needPw')}else S.stat=t('saveFail');
     }
     stat();
+    if(S.next){const n=S.next;S.next=null;save(n)}
   }
 
   /* ---------- group ---------- */
@@ -705,6 +724,8 @@ function eventPage(id){
     toast(r.ok?t('testOk'):t('testFail'));
   }
   function runsFor(list){
+    // A longer time is only offered when the same people are free in all of it.
+    const who=key=>list.map((r,i)=>r.slots.includes(key)?i:'').join();
     const cnt=counts(list);let max=0;for(const v of cnt.values())max=Math.max(max,v);
     if(!max)return{max:0,runs:[]};
     const runs=[];
@@ -712,7 +733,7 @@ function eventPage(id){
       let cur=null;
       for(let m=toMin(d.s);m<toMin(d.e);m+=S.ev.slot){
         const key=d.k+'|'+fmtT(m),c=cnt.get(key)||0;
-        if(c>=max-(0)&&c>0){if(cur&&cur.c===c)cur.len++;else{cur={key,c,len:1,k:d.k,start:m};runs.push(cur)}}else cur=null;
+        if(c>=max-(0)&&c>0){const w=who(key);if(cur&&cur.w===w)cur.len++;else{cur={key,c,w,len:1,k:d.k,start:m};runs.push(cur)}}else cur=null;
       }
     }
     return{max,runs};
@@ -743,18 +764,14 @@ function eventPage(id){
   function lockedBanner(){
     const L=S.ev.locked,[k,tm]=L.key.split('|');
     const sM=toMin(tm),eM=sM+L.len*S.ev.slot;
-    const ymd=k.replace(/-/g,'');
-    const stamp=m=>ymd+'T'+pad(Math.floor((m%1440)/60))+pad(m%60)+'00';
-    const pd=parseISO(k);
-    const endDay=iso(utc(pd.getUTCFullYear(),pd.getUTCMonth(),pd.getUTCDate()+1)).replace(/-/g,'');
-    const sT=stamp(sM),eT=(eM>=1440?endDay:ymd)+'T'+pad(Math.floor((eM%1440)/60))+pad(eM%60)+'00';
+    const zt=m=>new Date(wallToUtc(S.ev.tz,k,m)).toISOString().replace(/\.\d+/,'');   // world time: right in every calendar
+    const zc=m=>zt(m).replace(/[-:]/g,'');
     const title=S.ev.name;
-    const g='https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(title)+'&dates='+sT+'/'+eT+'&ctz='+encodeURIComponent(S.ev.tz);
-    const toIso=x=>x.slice(0,4)+'-'+x.slice(4,6)+'-'+x.slice(6,8)+'T'+x.slice(9,11)+':'+x.slice(11,13)+':00';
-    const o='https://outlook.live.com/calendar/0/deeplink/compose?path=%2Fcalendar%2Faction%2Fcompose&rru=addevent&subject='+encodeURIComponent(title)+'&startdt='+toIso(sT)+'&enddt='+toIso(eT);
+    const g='https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(title)+'&dates='+zc(sM)+'/'+zc(eM)+'&ctz='+encodeURIComponent(S.ev.tz);
+    const o='https://outlook.live.com/calendar/0/deeplink/compose?path=%2Fcalendar%2Faction%2Fcompose&rru=addevent&subject='+encodeURIComponent(title)+'&startdt='+encodeURIComponent(zt(sM))+'&enddt='+encodeURIComponent(zt(eM));
     const ics=()=>{
       const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//LockTime//EN','BEGIN:VEVENT','UID:'+id+'@locktime.pages.dev','DTSTAMP:'+new Date().toISOString().replace(/[-:]|\.\d+/g,''),
-        'DTSTART;TZID='+S.ev.tz+':'+sT,'DTEND;TZID='+S.ev.tz+':'+eT,'SUMMARY:'+title.replace(/[,;\\]/g,' '),'END:VEVENT','END:VCALENDAR'].join('\r\n');
+        'DTSTART:'+zc(sM),'DTEND:'+zc(eM),'SUMMARY:'+title.replace(/[,;\\]/g,' '),'END:VEVENT','END:VCALENDAR'].join('\r\n');
       const a=h('a',{href:URL.createObjectURL(new Blob([body],{type:'text/calendar'})),download:'locktime.ics'});document.body.append(a);a.click();a.remove();
     };
     const dd=disp(L.key);
