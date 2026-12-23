@@ -1,7 +1,10 @@
 // LockTime API – Cloudflare Pages Function + D1. No accounts; data deleted after 30 days.
 const DAY = 86400000;
 const TTL = 30 * DAY;
+const MAX_BODY = 200000;      // characters; the largest honest answer is far below this
+const MAX_ANSWERS = 200;      // per event
 let ready = false;
+let lastCleanup = 0;
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS events (
@@ -36,6 +39,17 @@ async function pbkdf2(pw, salt) {
   return hex(bits);
 }
 
+// One line of text: no line breaks, control or text-direction characters (they could forge lines in a calendar file).
+const line = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]+/g, ' ').trim().slice(0, max).trim();
+
+// The request's JSON object, or null when it is too big or not an object.
+async function body(request) {
+  if (+(request.headers.get('content-length') || 0) > MAX_BODY) return null;
+  const s = await request.text();
+  if (s.length > MAX_BODY) return null;
+  try { const b = JSON.parse(s); return b && typeof b === 'object' && !Array.isArray(b) ? b : null; } catch { return null; }
+}
+
 async function init(db) {
   if (ready) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
@@ -43,23 +57,24 @@ async function init(db) {
   ready = true;
 }
 
-// Rate limit: hashed IP + time bucket; no raw IP stored.
-async function limited(db, request, kind, max, windowMs) {
-  const ip = request.headers.get('cf-connecting-ip') || 'local';
+// Counts one use of `what` in the current time window; true when there were more than max. `t` = when the row can go.
+async function over(db, env, kind, what, max, windowMs) {
   const bucket = Math.floor(Date.now() / windowMs);
-  const k = kind + ':' + (await sha(ip + ':' + bucket)).slice(0, 24);
-  await db.prepare('INSERT INTO rl (k,c,t) VALUES (?,1,?) ON CONFLICT(k) DO UPDATE SET c=c+1')
-    .bind(k, Date.now()).run();
-  const row = await db.prepare('SELECT c FROM rl WHERE k=?').bind(k).first();
+  // The email key is only on the server, never in the database: without it nobody can work out the IP or address again.
+  const k = kind + ':' + (await sha([env.BREVO_API_KEY || '', what, bucket].join('|'))).slice(0, 24);
+  const row = await db.prepare('INSERT INTO rl (k,c,t) VALUES (?,1,?) ON CONFLICT(k) DO UPDATE SET c=c+1 RETURNING c')
+    .bind(k, (bucket + 1) * windowMs).first();
   return row.c > max;
 }
+const limited = (db, env, request, kind, max, windowMs) =>
+  over(db, env, kind, request.headers.get('cf-connecting-ip') || 'local', max, windowMs);
 
 async function cleanup(db) {
   const cut = Date.now() - TTL;
   await db.batch([
     db.prepare('DELETE FROM responses WHERE event_id IN (SELECT id FROM events WHERE created_at < ?)').bind(cut),
     db.prepare('DELETE FROM events WHERE created_at < ?').bind(cut),
-    db.prepare('DELETE FROM rl WHERE t < ?').bind(Date.now() - 2 * 3600000),
+    db.prepare('DELETE FROM rl WHERE t < ?').bind(Date.now()),
   ]);
 }
 
@@ -76,6 +91,7 @@ function cleanDays(days, slot) {
   const out = [];
   const seen = new Set();
   for (const d of days) {
+    if (!d || typeof d !== 'object') return null;
     const k = String(d.k || '');
     if (!(DATE_RE.test(k) || WEEK.includes(k)) || seen.has(k)) return null;
     if (DATE_RE.test(k) && isNaN(Date.parse(k + 'T00:00:00Z'))) return null;
@@ -92,7 +108,7 @@ const validSlot = (days, slot, key) => {
   const d = days.find((x) => x.k === k);
   if (!d) return false;
   const m = toMin(t);
-  return !isNaN(m) && m >= toMin(d.s) && m < toMin(d.e) && m % slot === 0;
+  return /^\d{2}:\d{2}$/.test(t || '') && key === k + '|' + t && !isNaN(m) && m >= toMin(d.s) && m < toMin(d.e) && m % slot === 0;
 };
 
 async function loadEvent(db, id) {
@@ -123,6 +139,8 @@ async function brevoSender(env) {
 }
 async function sendMail(env, to, subject, html) {
   if (!env.BREVO_API_KEY) throw new Error('no BREVO_API_KEY');
+  // Anyone can type any address: nobody gets more than 5 emails a day, and LockTime sends at most 200 a day.
+  if (await over(env.DB, env, 'e', to.toLowerCase(), 5, DAY) || await over(env.DB, env, 'g', 'all', 200, DAY)) throw new Error('mail limit');
   const sender = await brevoSender(env);
   const r = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
@@ -132,23 +150,27 @@ async function sendMail(env, to, subject, html) {
   if (!r.ok) throw new Error('brevo send ' + r.status + ' ' + (await r.text()).slice(0, 200));
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// The event's name in an email, without anything a mail program turns into a link: a stranger may have written it.
+const mailName = (s) => String(s).replace(/\S*(?:[:/@\\]|\.(?=\S))\S*/g, '…');
 function mailText(lang, ev, origin, kind, count) {
   const url = `${origin}/e/${ev.id}`;
   const pt = lang === 'pt';
+  const name = mailName(ev.name);
+  const why = `<p style="color:#777">${pt ? 'Recebe este email porque este endereço foi escrito como organizador no LockTime. Se não foi você, ignore-o.' : 'You get this email because this address was entered as the organiser on LockTime. If that was not you, ignore it.'}</p>`;
   if (kind === 'test')
     return [pt ? 'LockTime: email de teste' : 'LockTime: test email',
-      `<p>${pt ? 'O envio de email funciona para o evento' : 'Email sending works for the event'} <b>${esc(ev.name)}</b>.</p><p><a href="${url}">${url}</a></p>`];
-  return [pt ? `Todos responderam: ${ev.name}` : `Everyone answered: ${ev.name}`,
-    `<p>${pt ? `Todos os ${count} convidados responderam em` : `All ${count} people have answered`} <b>${esc(ev.name)}</b>.</p>` +
-    `<p>${pt ? 'Veja os melhores horários' : 'See the best times'}: <a href="${url}">${url}</a></p>`];
+      `<p>${pt ? 'O envio de email funciona para o evento' : 'Email sending works for the event'} <b>${esc(name)}</b>.</p><p><a href="${url}">${url}</a></p>` + why];
+  return [pt ? `Todos responderam: ${name}` : `Everyone answered: ${name}`,
+    `<p>${pt ? `Todos os ${count} convidados responderam em` : `All ${count} people have answered`} <b>${esc(name)}</b>.</p>` +
+    `<p>${pt ? 'Veja os melhores horários' : 'See the best times'}: <a href="${url}">${url}</a></p>` + why];
 }
 
 // ---- handlers ----
 async function createEvent(db, request, env) {
-  if (await limited(db, request, 'c', 10, 3600000)) return fail(429, 'rate');
-  let b;
-  try { b = await request.json(); } catch { return fail(400, 'bad json'); }
-  const name = String(b.name || '').trim().slice(0, 80);
+  if (await limited(db, env, request, 'c', 10, 3600000)) return fail(429, 'rate');
+  const b = await body(request);
+  if (!b) return fail(400, 'bad json');
+  const name = line(b.name, 80);
   const slot = [15, 30, 60, 90].includes(+b.slot) ? +b.slot : 30;
   const days = cleanDays(b.days, slot);
   if (!name || !days) return fail(400, 'invalid');
@@ -158,12 +180,15 @@ async function createEvent(db, request, env) {
   if (b.link) {
     try {
       const u = new URL(String(b.link).trim());
-      if (u.protocol === 'https:' || u.protocol === 'http:') link = u.href.slice(0, 400);
-      else return fail(400, 'link');
+      if (u.protocol === 'https:' || u.protocol === 'http:') {
+        if (u.href.length > 400) return fail(400, 'link');  // a cut link would not work
+        link = u.href;
+      } else return fail(400, 'link');
     } catch { return fail(400, 'link'); }
   }
   const n = b.n ? Math.min(200, Math.max(1, parseInt(b.n, 10) || 0)) || null : null;
-  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email || '') ? String(b.email).slice(0, 120) : null;
+  const mail = String(b.email || '').trim();
+  const email = mail.length <= 120 && /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(mail) ? mail : null;
   const lang = b.lang === 'pt' ? 'pt' : 'en';
   const id = rand(10), admin = rand(24);
   await db.prepare('INSERT INTO events (id,name,days,slot,tz,n,email,lang,admin_hash,created_at,link) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
@@ -185,21 +210,21 @@ async function getEvent(db, id) {
 }
 
 async function saveResponse(db, request, env, ctx, id) {
-  if (await limited(db, request, 'r', 200, 3600000)) return fail(429, 'rate');
+  if (await limited(db, env, request, 'r', 200, 3600000)) return fail(429, 'rate');
   const ev = await loadEvent(db, id);
   if (!ev) return fail(404, 'not found');
-  let b;
-  try { b = await request.json(); } catch { return fail(400, 'bad json'); }
-  const name = String(b.name || '').trim().slice(0, 40);
+  const b = await body(request);
+  if (!b) return fail(400, 'bad json');
+  const name = line(b.name, 40);
   if (!name) return fail(400, 'name');
   const slots = [...new Set((Array.isArray(b.slots) ? b.slots : []).map(String))]
     .filter((k) => validSlot(ev.days, ev.slot, k)).slice(0, 3000);
   const row = await db.prepare('SELECT * FROM responses WHERE event_id=? AND name=?').bind(id, name).first();
   const pw = String(b.password || '').slice(0, 100);
-  let pw_hash = null, pw_salt = null, token_hash = null;
+  let pw_hash = null, pw_salt = null, token_hash = null, tokOk = false;
   const token = b.token ? String(b.token) : '';
   if (row) {
-    const tokOk = token && row.token_hash && (await sha(token)) === row.token_hash;
+    tokOk = !!token && row.token_hash && (await sha(token)) === row.token_hash;
     if (!tokOk && row.pw_hash) {
       if (!pw) return fail(401, 'password');
       if ((await pbkdf2(pw, row.pw_salt)) !== row.pw_hash) return fail(401, 'password');
@@ -208,15 +233,23 @@ async function saveResponse(db, request, env, ctx, id) {
       return fail(409, 'taken');
     }
     pw_hash = row.pw_hash; pw_salt = row.pw_salt; token_hash = row.token_hash;
+  } else {
+    const c = await db.prepare('SELECT COUNT(*) AS c FROM responses WHERE event_id=?').bind(id).first();
+    if (c.c >= MAX_ANSWERS) return fail(403, 'full');
   }
   if (!row && pw) { pw_salt = rand(16); pw_hash = await pbkdf2(pw, pw_salt); }
-  if (row && !row.pw_hash && pw && (await sha(token)) === row.token_hash) { pw_salt = rand(16); pw_hash = await pbkdf2(pw, pw_salt); }
+  if (tokOk && !row.pw_hash && pw) { pw_salt = rand(16); pw_hash = await pbkdf2(pw, pw_salt); }
   let newToken = token;
-  if (!token_hash || !token) { newToken = rand(24); token_hash = await sha(newToken); }
-  await db.prepare(`INSERT INTO responses (event_id,name,pw_hash,pw_salt,token_hash,tz,slots,updated_at) VALUES (?,?,?,?,?,?,?,?)
-    ON CONFLICT(event_id,name) DO UPDATE SET pw_hash=excluded.pw_hash, pw_salt=excluded.pw_salt, token_hash=excluded.token_hash,
-    tz=excluded.tz, slots=excluded.slots, updated_at=excluded.updated_at`)
-    .bind(id, name, pw_hash, pw_salt, token_hash, String(b.tz || '').slice(0, 60), JSON.stringify(slots), Date.now()).run();
+  // A new answer, or the password was typed on another device.
+  if (!tokOk) { newToken = rand(24); token_hash = await sha(newToken); }
+  const tz = line(b.tz, 60), now = Date.now(), slotsText = JSON.stringify(slots);
+  // Two people may send the same new name at the same moment: the first keeps it.
+  const done = row
+    ? await db.prepare('UPDATE responses SET pw_hash=?, pw_salt=?, token_hash=?, tz=?, slots=?, updated_at=? WHERE event_id=? AND name=?')
+      .bind(pw_hash, pw_salt, token_hash, tz, slotsText, now, id, name).run()
+    : await db.prepare('INSERT INTO responses (event_id,name,pw_hash,pw_salt,token_hash,tz,slots,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(event_id,name) DO NOTHING')
+      .bind(id, name, pw_hash, pw_salt, token_hash, tz, slotsText, now).run();
+  if (done.meta.changes !== 1) return fail(409, 'taken');
 
   // "All answered" email, once.
   if (ev.n && ev.email && !ev.notified) {
@@ -241,7 +274,7 @@ async function adminCheck(ev, admin) {
 async function lockEvent(db, request, id) {
   const ev = await loadEvent(db, id);
   if (!ev) return fail(404, 'not found');
-  const b = await request.json().catch(() => ({}));
+  const b = (await body(request)) || {};
   if (!(await adminCheck(ev, b.admin))) return fail(403, 'admin');
   let value = null;
   if (b.slot) {
@@ -256,12 +289,12 @@ async function lockEvent(db, request, id) {
 async function testMail(db, request, env, id) {
   const ev = await loadEvent(db, id);
   if (!ev) return fail(404, 'not found');
-  const b = await request.json().catch(() => ({}));
+  const b = (await body(request)) || {};
   if (!(await adminCheck(ev, b.admin))) return fail(403, 'admin');
   if (!ev.email) return fail(400, 'no email');
-  if (await limited(db, request, 'm', 5, 3600000)) return fail(429, 'rate');
+  if (await limited(db, env, request, 'm', 5, 3600000)) return fail(429, 'rate');
   const [subject, html] = mailText(ev.lang, ev, new URL(request.url).origin, 'test', 0);
-  try { await sendMail(env, ev.email, subject, html); } catch (e) { return fail(502, String(e.message || e)); }
+  try { await sendMail(env, ev.email, subject, html); } catch (e) { console.error('test email', e); return fail(502, 'mail'); }
   return json({ ok: true });
 }
 
@@ -275,8 +308,11 @@ export async function onRequest(ctx) {
     const parts = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
     const m = request.method;
     if (parts[0] !== 'events') return fail(404, 'not found');
+    if (Date.now() - lastCleanup > 3600000) {  // any visit removes what is older than 30 days, not only a new event
+      lastCleanup = Date.now();
+      ctx.waitUntil(cleanup(db).catch((e) => console.error('cleanup', e)));
+    }
     if (parts.length === 1 && m === 'POST') {
-      ctx.waitUntil(cleanup(db));
       return await createEvent(db, request, env);
     }
     const id = parts[1];
@@ -287,6 +323,7 @@ export async function onRequest(ctx) {
     if (parts[2] === 'test-email' && m === 'POST') return await testMail(db, request, env, id);
     return fail(404, 'not found');
   } catch (e) {
+    console.error('api', e);
     return fail(500, 'server error');
   }
 }
