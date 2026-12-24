@@ -155,6 +155,7 @@ expNh:'Shows "X of N answered".',
  week:'Week',prev:'Previous',nextW:'Next',filter:'Tap a name to see only that person.',all:'Everyone',
  tapSlot:'Tap or hover a slot to see who is free.',
  testMail:'Send test email',testOk:'Test email sent',testFail:'Test email failed',
+ delEv:'Delete this event',delSure:'Delete the event and all answers now? This cannot be undone.',delYes:'Yes, delete',cancel:'Cancel',delDone:'Event deleted',delDoneSub:'The event and all its answers were removed.',
  template:'Use as template',notFound:'Event not found',notFoundSub:'It may have been deleted. Events are removed 30 days after creation.',
  home:'Create a new event',rate:'Too many requests. Try again in a while.',err:'Something went wrong. Try again.',
  shortL:'less',shortM:'more',lang:'PT',expires:'This event is deleted 30 days after it was created.',
@@ -193,6 +194,7 @@ expNh:'Mostra "X de N responderam".',
  week:'Semana',prev:'Anterior',nextW:'Seguinte',filter:'Toque num nome para ver só essa pessoa.',all:'Todos',
  tapSlot:'Toque ou passe sobre um bloco para ver quem está livre.',
  testMail:'Enviar email de teste',testOk:'Email de teste enviado',testFail:'Falhou o email de teste',
+ delEv:'Apagar este evento',delSure:'Apagar já o evento e todas as respostas? Não é possível desfazer.',delYes:'Sim, apagar',cancel:'Cancelar',delDone:'Evento apagado',delDoneSub:'O evento e todas as respostas foram removidos.',
  template:'Usar como modelo',notFound:'Evento não encontrado',notFoundSub:'Pode ter sido apagado. Os eventos são removidos 30 dias após a criação.',
  home:'Criar um novo evento',rate:'Demasiados pedidos. Tente mais tarde.',err:'Algo correu mal. Tente de novo.',
  shortL:'menos',shortM:'mais',lang:'EN',expires:'Este evento é apagado 30 dias após a criação.',
@@ -524,8 +526,26 @@ function eventPage(id){
       h('button',{class:S.tab==='group'?'on':'',role:'tab',onclick:()=>{S.tab='group';S.gWeek=S.gWeek??0;draw();load(false)}},t('tGroup')+' ('+S.resp.length+')')));
     children.push(h('div',{id:'tabBody'}));
     children.push(h('p',{class:'small mute',style:'margin-top:24px'},t('expires'),' ',h('a',{href:'/?from='+id},t('template'))));
+    if(admin)children.push(delBox());
     $app.replaceChildren(...children.filter(Boolean));
     S.tab==='mine'?drawMine():drawGroup();
+  }
+  // The organiser's delete button; a second press on "Yes, delete" is needed.
+  function delBox(){
+    const box=h('div',{class:'row',style:'margin-top:12px'});
+    const ask=()=>box.replaceChildren(h('span',{class:'small',role:'alert'},t('delSure')),
+      h('button',{class:'sm',type:'button',onclick:first},t('cancel')),
+      h('button',{class:'sm pri',type:'button',onclick:e=>{e.target.disabled=true;del(first)}},t('delYes')));
+    const first=()=>box.replaceChildren(h('button',{class:'sm',type:'button',onclick:ask},t('delEv')));
+    first();return box;
+  }
+  async function del(back){
+    const r=await api('DELETE','/events/'+id,{admin});
+    if(!r.ok&&r.status!==404){back();return toast(errMsg(r))}
+    clearInterval(pollT);clearTimeout(S.saveT);S.loaded=false;
+    try{for(const k of['admin','name','tok','vtz'])localStorage.removeItem('lt_'+k+'_'+id)}catch{}
+    document.title='LockTime';
+    $app.replaceChildren(h('div',{class:'card'},h('h1',{},t('delDone')),h('p',{class:'mute'},t('delDoneSub')),h('a',{class:'btn pri',href:'/'},t('home'))));
   }
   const drawLock=()=>{const b=document.getElementById('lockBox');if(b)b.replaceChildren(...(S.ev.locked?[lockedBanner()]:[]))};
   function softRefresh(){

@@ -74,6 +74,8 @@ async function cleanup(db) {
   await db.batch([
     db.prepare('DELETE FROM responses WHERE event_id IN (SELECT id FROM events WHERE created_at < ?)').bind(cut),
     db.prepare('DELETE FROM events WHERE created_at < ?').bind(cut),
+    // An answer that arrived in the same moment its event was deleted.
+    db.prepare('DELETE FROM responses WHERE event_id NOT IN (SELECT id FROM events)'),
     db.prepare('DELETE FROM rl WHERE t < ?').bind(Date.now()),
   ]);
 }
@@ -111,14 +113,16 @@ const validSlot = (days, slot, key) => {
   return /^\d{2}:\d{2}$/.test(t || '') && key === k + '|' + t && !isNaN(m) && m >= toMin(d.s) && m < toMin(d.e) && m % slot === 0;
 };
 
+const removeEvent = (db, id) => db.batch([
+  db.prepare('DELETE FROM responses WHERE event_id=?').bind(id),
+  db.prepare('DELETE FROM events WHERE id=?').bind(id),
+]);
+
 async function loadEvent(db, id) {
   const ev = await db.prepare('SELECT * FROM events WHERE id=?').bind(id).first();
   if (!ev) return null;
   if (ev.created_at < Date.now() - TTL) {
-    await db.batch([
-      db.prepare('DELETE FROM responses WHERE event_id=?').bind(id),
-      db.prepare('DELETE FROM events WHERE id=?').bind(id),
-    ]);
+    await removeEvent(db, id);
     return null;
   }
   ev.days = JSON.parse(ev.days);
@@ -287,6 +291,16 @@ async function lockEvent(db, request, id) {
   return json({ ok: true });
 }
 
+// The organiser removes the event and every answer at once.
+async function deleteEvent(db, request, id) {
+  const ev = await loadEvent(db, id);
+  if (!ev) return fail(404, 'not found');
+  const b = (await body(request)) || {};
+  if (!(await adminCheck(ev, b.admin))) return fail(403, 'admin');
+  await removeEvent(db, id);
+  return json({ ok: true });
+}
+
 async function testMail(db, request, env, id) {
   const ev = await loadEvent(db, id);
   if (!ev) return fail(404, 'not found');
@@ -319,6 +333,7 @@ export async function onRequest(ctx) {
     const id = parts[1];
     if (!/^[a-z0-9]{10}$/.test(id || '')) return fail(404, 'not found');
     if (parts.length === 2 && m === 'GET') return await getEvent(db, id);
+    if (parts.length === 2 && m === 'DELETE') return await deleteEvent(db, request, id);
     if (parts[2] === 'responses' && m === 'PUT') return await saveResponse(db, request, env, ctx, id);
     if (parts[2] === 'lock' && m === 'POST') return await lockEvent(db, request, id);
     if (parts[2] === 'test-email' && m === 'POST') return await testMail(db, request, env, id);

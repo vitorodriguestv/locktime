@@ -50,6 +50,18 @@ test('create, answer, read, lock', async () => {
   assert.equal((await s.call('GET', '/events/' + e.id)).event.locked.len, 2);
 });
 
+test('only the organiser deletes the event, with every answer', async () => {
+  const s = await site(); const e = await s.call('POST', '/events', ev()), other = await s.call('POST', '/events', ev());
+  await put(s, e.id, { name: 'Ana' }); await put(s, other.id, { name: 'Rui' });
+  for (const bad of [undefined, {}, { admin: 'no' }, { admin: other.admin }])
+    assert.equal((await s.call('DELETE', '/events/' + e.id, bad)).status, 403);
+  assert.equal((await s.call('DELETE', '/events/' + e.id, { admin: e.admin })).status, 200);
+  assert.equal((await s.call('GET', '/events/' + e.id)).status, 404);
+  assert.equal((await s.call('DELETE', '/events/' + e.id, { admin: e.admin })).status, 404);
+  assert.deepEqual(s.db.prepare('SELECT name FROM responses').all().map((r) => r.name), ['Rui']);
+  assert.equal((await s.call('GET', '/events/' + other.id)).status, 200);
+});
+
 test('nothing private is given out', async () => {
   const s = await site(); const e = await s.call('POST', '/events', ev({ email: 'boss@x.pt' }));
   await put(s, e.id, { name: 'Ana', password: 'pw1' });
@@ -131,7 +143,7 @@ test('limits: size, answers, events', async () => {
 
 test('old data goes on any visit, and IP marks go after their hour', async () => {
   const s = await site(); const e = await s.call('POST', '/events', ev()); await put(s, e.id, { name: 'A' });
-  s.db.prepare('UPDATE events SET created_at=1').run(); s.db.prepare('UPDATE rl SET t=1').run();
+  s.db.prepare('UPDATE events SET created_at=1').run(); s.db.prepare("INSERT INTO responses (event_id,name,slots,updated_at) VALUES ('goneevent1','Late','[]',1)").run(); s.db.prepare('UPDATE rl SET t=1').run();
   const { onRequest } = await load();      // the server started again
   const wait = [];
   await onRequest({ env: s.env, waitUntil: (p) => wait.push(p), request: new Request('https://lt.test/api/events/aaaaaaaaaa') });
