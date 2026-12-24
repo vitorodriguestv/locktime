@@ -423,8 +423,9 @@ function eventPage(id){
   const admin=LS('lt_admin_'+id);
   const load=async(first)=>{
     const r=await api('GET','/events/'+id);
+    if(!first&&!S.loaded)return;   // deleted while this was on its way
     if(!r.ok){
-      if(r.status===404){$app.replaceChildren(h('div',{class:'card'},h('h1',{},t('notFound')),h('p',{class:'mute'},t('notFoundSub')),h('a',{class:'btn pri',href:'/'},t('home'))))}
+      if(r.status===404){clearInterval(pollT);clearTimeout(S.saveT);S.loaded=false;$app.replaceChildren(h('div',{class:'card'},h('h1',{},t('notFound')),h('p',{class:'mute'},t('notFoundSub')),h('a',{class:'btn pri',href:'/'},t('home'))))}
       else if(first)$app.replaceChildren(h('div',{class:'card'},h('p',{},errMsg(r)),h('button',{class:'pri',onclick:()=>load(true)},'↻')));
       return;
     }
@@ -542,7 +543,7 @@ function eventPage(id){
   async function del(back){
     const r=await api('DELETE','/events/'+id,{admin});
     if(!r.ok&&r.status!==404){back();return toast(errMsg(r))}
-    clearInterval(pollT);clearTimeout(S.saveT);S.loaded=false;
+    clearInterval(pollT);clearTimeout(S.saveT);S.next=null;S.loaded=false;
     try{for(const k of['admin','name','tok','vtz'])localStorage.removeItem('lt_'+k+'_'+id)}catch{}
     document.title='LockTime';
     $app.replaceChildren(h('div',{class:'card'},h('h1',{},t('delDone')),h('p',{class:'mute'},t('delDoneSub')),h('a',{class:'btn pri',href:'/'},t('home'))));
@@ -667,6 +668,7 @@ function eventPage(id){
     S.saving=true;
     const r=await api('PUT','/events/'+id+'/responses',{name:a.name,password:a.pw,token:S.savedName===a.name?S.token:'',slots:a.slots,tz:myTz()});
     S.saving=false;
+    if(!S.loaded)return;
     const here=S.name===a.name;
     if(r.ok){
       S.token=r.data.token;S.savedName=a.name;LS('lt_tok_'+id,S.token);LS('lt_name_'+id,a.name);
